@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -11,20 +12,117 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace YmPanLocal
 {
+    internal static class NativeWin32
+    {
+        public const int WM_NCCALCSIZE = 0x0083;
+        public const int WM_NCLBUTTONDOWN = 0x00A1;
+        public const int WM_GETMINMAXINFO = 0x0024;
+        public const int WM_SIZE = 0x0005;
+
+        public const int HTCAPTION = 2;
+        public const int HTLEFT = 10;
+        public const int HTRIGHT = 11;
+        public const int HTTOP = 12;
+        public const int HTTOPLEFT = 13;
+        public const int HTTOPRIGHT = 14;
+        public const int HTBOTTOM = 15;
+        public const int HTBOTTOMLEFT = 16;
+        public const int HTBOTTOMRIGHT = 17;
+
+        public const int SM_CXSIZEFRAME = 32;
+        public const int SM_CYSIZEFRAME = 33;
+        public const int SM_CXPADDEDBORDER = 92;
+
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
+        public const int DWMWCP_ROUND = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct NCCALCSIZE_PARAMS
+        {
+            public RECT rgrc0;
+            public RECT rgrc1;
+            public RECT rgrc2;
+            public IntPtr lppos;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MARGINS
+        {
+            public int cxLeftWidth;
+            public int cxRightWidth;
+            public int cyTopHeight;
+            public int cyBottomHeight;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool SetDllDirectory(string lpPathName);
+
+        [DllImport("user32.dll")]
+        public static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDPIAware();
+
+        public static void ApplyDarkFramelessDwm(IntPtr handle)
+        {
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+
+                int corner = DWMWCP_ROUND;
+                DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+
+                // COLORREF is 0x00BBGGRR -> #262626
+                int borderColor = 0x00262626;
+                DwmSetWindowAttribute(handle, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+
+                // 1px bottom margin keeps native DWM drop shadow on Win10/11 frameless windows
+                var margins = new MARGINS { cxLeftWidth = 0, cxRightWidth = 0, cyTopHeight = 0, cyBottomHeight = 1 };
+                DwmExtendFrameIntoClientArea(handle, ref margins);
+            }
+            catch { }
+        }
+    }
+
     internal static class JobObjectHelper
     {
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string lpName);
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(
-            IntPtr hJob,
-            int infoType,
-            IntPtr lpJobObjectInfo,
-            uint cbJobObjectInfoLength);
+        private static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
@@ -98,10 +196,7 @@ namespace YmPanLocal
                 }
                 AssignProcessToJobObject(_jobHandle, proc.Handle);
             }
-            catch
-            {
-                // Best-effort process cleanup safeguard
-            }
+            catch { }
         }
 
         public static void Dispose()
@@ -129,7 +224,6 @@ namespace YmPanLocal
         {
             get
             {
-                // Portable override: if a "data" folder with creds.json already exists next to the EXE, honor it.
                 string besideExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
                 if (Directory.Exists(besideExe) && File.Exists(Path.Combine(besideExe, "creds.json")))
                 {
@@ -137,7 +231,6 @@ namespace YmPanLocal
                 }
                 string dir = Path.Combine(LocalRoot, "data");
                 Directory.CreateDirectory(dir);
-                // Seamless migration from previous YM-Pan-Local folder so user keeps already-scanned Cookies
                 try
                 {
                     string targetCreds = Path.Combine(dir, "creds.json");
@@ -154,6 +247,16 @@ namespace YmPanLocal
                     }
                 }
                 catch { }
+                return dir;
+            }
+        }
+
+        public static string WebView2UserDataDir
+        {
+            get
+            {
+                string dir = Path.Combine(LocalRoot, "webview2_data");
+                Directory.CreateDirectory(dir);
                 return dir;
             }
         }
@@ -180,7 +283,6 @@ namespace YmPanLocal
         public static string EnsureAppExtracted()
         {
             string buildId = GetBuildId();
-
             string appDir = Path.Combine(LocalRoot, "app", buildId);
             string marker = Path.Combine(appDir, ".extracted");
             if (File.Exists(marker) && File.Exists(Path.Combine(appDir, "server.mjs")))
@@ -193,7 +295,6 @@ namespace YmPanLocal
             {
                 if (stream == null)
                 {
-                    // Fallback to running directly from exe folder if unpacked
                     if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "server.mjs")))
                     {
                         return AppDomain.CurrentDomain.BaseDirectory;
@@ -241,7 +342,6 @@ namespace YmPanLocal
                 }
             }
 
-            // Clean up older app versions silently
             try
             {
                 string parent = Path.Combine(LocalRoot, "app");
@@ -256,6 +356,29 @@ namespace YmPanLocal
             catch { }
 
             return appDir;
+        }
+
+        public static void RegisterWebView2Resolver(string appDir)
+        {
+            string wvDir = Path.Combine(appDir, "webview2");
+            if (!Directory.Exists(wvDir)) return;
+
+            try { NativeWin32.SetDllDirectory(wvDir); } catch { }
+
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+            {
+                try
+                {
+                    string name = new AssemblyName(args.Name).Name + ".dll";
+                    string candidate = Path.Combine(wvDir, name);
+                    if (File.Exists(candidate))
+                    {
+                        return Assembly.LoadFrom(candidate);
+                    }
+                }
+                catch { }
+                return null;
+            };
         }
 
         private static bool IsNodeVersionOk(string nodeExe)
@@ -305,17 +428,14 @@ namespace YmPanLocal
 
             string pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe");
             if (IsNodeVersionOk(pf)) return pf;
-
             return null;
         }
 
         public static string ResolveOrExtractNode(NotifyIcon tray)
         {
-            // 1. Prefer already-installed system Node >= 20 for instant zero-extract launch!
             string sysNode = FindSystemNode();
             if (!string.IsNullOrEmpty(sysNode)) return sysNode;
 
-            // 2. Otherwise use / unpack the bundled Node runtime embedded inside this single EXE!
             string nodeTag = ReadEmbeddedText("node_ver.txt");
             if (string.IsNullOrEmpty(nodeTag)) nodeTag = "bundled";
 
@@ -331,7 +451,6 @@ namespace YmPanLocal
             using (var res = asm.GetManifestResourceStream("node.exe.gz"))
             {
                 if (res == null) return null;
-
                 if (tray != null)
                 {
                     tray.ShowBalloonTip(2500, "云盘直下盒", "首次运行正在初始化内置运行环境，请稍候 1-2 秒…", ToolTipIcon.Info);
@@ -362,87 +481,305 @@ namespace YmPanLocal
         }
     }
 
-    internal static class BrowserLauncher
+    internal sealed class FramelessWebForm : Form
     {
-        private static string FindAppCapableBrowser()
+        private readonly string _initialUrl;
+        private readonly string _baseOrigin;
+        private readonly bool _hideOnClose;
+        private readonly Action<string> _onOpenSecondary;
+        private readonly Action _onHiddenToTray;
+        private WebView2 _webView;
+        private bool _forceRealClose;
+
+        public FramelessWebForm(
+            string title,
+            string url,
+            string baseOrigin,
+            Size initialSize,
+            bool hideOnClose,
+            Icon appIcon,
+            Action<string> onOpenSecondary,
+            Action onHiddenToTray)
         {
-            string[] candidates =
+            _initialUrl = url;
+            _baseOrigin = baseOrigin;
+            _hideOnClose = hideOnClose;
+            _onOpenSecondary = onOpenSecondary;
+            _onHiddenToTray = onHiddenToTray;
+
+            Text = title;
+            Icon = appIcon;
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = initialSize;
+            MinimumSize = new Size(680, 520);
+            BackColor = Color.FromArgb(10, 10, 10);
+            FormBorderStyle = FormBorderStyle.Sizable;
+            ControlBox = true;
+            MinimizeBox = true;
+            MaximizeBox = true;
+            Padding = new Padding(1);
+
+            _webView = new WebView2
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft\Edge\Application\msedge.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\Application\chrome.exe")
+                Dock = DockStyle.Fill,
+                DefaultBackgroundColor = Color.FromArgb(10, 10, 10)
             };
-            foreach (string c in candidates)
+            Controls.Add(_webView);
+
+            HandleCreated += (s, e) => NativeWin32.ApplyDarkFramelessDwm(Handle);
+            Load += async (s, e) => await InitWebViewAsync();
+            SizeChanged += (s, e) => PushWindowState();
+            FormClosing += (s, e) =>
             {
-                if (File.Exists(c)) return c;
-            }
-            return null;
+                if (_hideOnClose && !_forceRealClose && e.CloseReason == CloseReason.UserClosing)
+                {
+                    e.Cancel = true;
+                    Hide();
+                    if (_onHiddenToTray != null) _onHiddenToTray();
+                }
+            };
         }
 
-        public static void OpenAppWindow(string url)
+        public void ForceClose()
+        {
+            _forceRealClose = true;
+            try { Close(); } catch { }
+        }
+
+        public void NavigateTo(string url)
         {
             try
             {
-                string browser = FindAppCapableBrowser();
-                if (!string.IsNullOrEmpty(browser))
+                if (_webView != null && _webView.CoreWebView2 != null)
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = browser,
-                        Arguments = "--app=\"" + url + "\" --window-size=1180,820",
-                        UseShellExecute = false
-                    });
-                    return;
+                    _webView.CoreWebView2.Navigate(url);
                 }
             }
             catch { }
-            OpenInDefaultBrowser(url);
         }
 
-        public static void OpenInDefaultBrowser(string url)
+        public void BringToFrontAndShow()
+        {
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            NativeWin32.SetForegroundWindow(Handle);
+        }
+
+        private async System.Threading.Tasks.Task InitWebViewAsync()
         {
             try
             {
-                Process.Start(new ProcessStartInfo
+                var env = await CoreWebView2Environment.CreateAsync(null, BundleHelper.WebView2UserDataDir);
+                await _webView.EnsureCoreWebView2Async(env);
+                var core = _webView.CoreWebView2;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = true;
+                core.Settings.AreDevToolsEnabled = true;
+
+                core.WebMessageReceived += OnWebMessageReceived;
+                core.NewWindowRequested += OnNewWindowRequested;
+                core.NavigationCompleted += (s, e) => PushWindowState();
+                core.Navigate(_initialUrl);
+            }
+            catch
+            {
+                // Fallback to default browser if WebView2 runtime is missing
+                try { Process.Start(new ProcessStartInfo { FileName = _initialUrl, UseShellExecute = true }); } catch { }
+                ForceClose();
+            }
+        }
+
+        private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            string uri = e.Uri ?? "";
+            e.Handled = true;
+            if (uri.StartsWith(_baseOrigin + "/cookie", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_onOpenSecondary != null) _onOpenSecondary(uri);
+                return;
+            }
+            if (uri.StartsWith(_baseOrigin + "/api/creds/export", StringComparison.OrdinalIgnoreCase))
+            {
+                // Trigger native download inside current WebView2 cleanly
+                try { _webView.CoreWebView2.Navigate(uri); } catch { }
+                return;
+            }
+            try { Process.Start(new ProcessStartInfo { FileName = uri, UseShellExecute = true }); } catch { }
+        }
+
+        private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string raw = e.WebMessageAsJson ?? "";
+            if (raw.Contains("\"drag\""))
+            {
+                NativeWin32.ReleaseCapture();
+                NativeWin32.SendMessage(Handle, NativeWin32.WM_NCLBUTTONDOWN, (IntPtr)NativeWin32.HTCAPTION, IntPtr.Zero);
+            }
+            else if (raw.Contains("\"minimize\""))
+            {
+                WindowState = FormWindowState.Minimized;
+            }
+            else if (raw.Contains("\"toggle-maximize\""))
+            {
+                WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+                PushWindowState();
+            }
+            else if (raw.Contains("\"close\""))
+            {
+                Close();
+            }
+            else if (raw.Contains("\"resize\""))
+            {
+                var m = Regex.Match(raw, "\"edge\"\\s*:\\s*\"([a-z]+)\"");
+                if (m.Success)
                 {
-                    FileName = url,
-                    UseShellExecute = true
-                });
+                    int ht = MapEdgeToHitTest(m.Groups[1].Value);
+                    if (ht != 0)
+                    {
+                        NativeWin32.ReleaseCapture();
+                        NativeWin32.SendMessage(Handle, NativeWin32.WM_NCLBUTTONDOWN, (IntPtr)ht, IntPtr.Zero);
+                    }
+                }
+            }
+        }
+
+        private static int MapEdgeToHitTest(string edge)
+        {
+            switch (edge)
+            {
+                case "n": return NativeWin32.HTTOP;
+                case "s": return NativeWin32.HTBOTTOM;
+                case "w": return NativeWin32.HTLEFT;
+                case "e": return NativeWin32.HTRIGHT;
+                case "nw": return NativeWin32.HTTOPLEFT;
+                case "ne": return NativeWin32.HTTOPRIGHT;
+                case "sw": return NativeWin32.HTBOTTOMLEFT;
+                case "se": return NativeWin32.HTBOTTOMRIGHT;
+                default: return 0;
+            }
+        }
+
+        private void PushWindowState()
+        {
+            try
+            {
+                if (_webView != null && _webView.CoreWebView2 != null)
+                {
+                    bool isMax = WindowState == FormWindowState.Maximized;
+                    Padding = isMax ? Padding.Empty : new Padding(1);
+                    _webView.CoreWebView2.PostWebMessageAsJson(
+                        "{\"type\":\"win-state\",\"maximized\":" + (isMax ? "true" : "false") + "}"
+                    );
+                }
             }
             catch { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeWin32.WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+            {
+                // Strip the standard white Windows titlebar completely while keeping Aero Snap,
+                // native Win11 rounded corners, and DWM drop shadow!
+                if (WindowState == FormWindowState.Maximized)
+                {
+                    var ncp = (NativeWin32.NCCALCSIZE_PARAMS)Marshal.PtrToStructure(m.LParam, typeof(NativeWin32.NCCALCSIZE_PARAMS));
+                    int pad = NativeWin32.GetSystemMetrics(NativeWin32.SM_CXPADDEDBORDER);
+                    int fx = NativeWin32.GetSystemMetrics(NativeWin32.SM_CXSIZEFRAME) + pad;
+                    int fy = NativeWin32.GetSystemMetrics(NativeWin32.SM_CYSIZEFRAME) + pad;
+                    ncp.rgrc0.Left += fx;
+                    ncp.rgrc0.Right -= fx;
+                    ncp.rgrc0.Top += fy;
+                    ncp.rgrc0.Bottom -= fy;
+                    Marshal.StructureToPtr(ncp, m.LParam, false);
+                }
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    internal static class IpcHelper
+    {
+        public static string PipeNameForBuild(string buildId)
+        {
+            return "CloudPanDirect_IPC_" + buildId;
+        }
+
+        public static bool TrySignalExistingInstance(string buildId, string targetPath)
+        {
+            try
+            {
+                using (var client = new NamedPipeClientStream(".", PipeNameForBuild(buildId), PipeDirection.Out))
+                {
+                    client.Connect(450);
+                    using (var sw = new StreamWriter(client, Encoding.UTF8))
+                    {
+                        sw.WriteLine("SHOW:" + targetPath);
+                        sw.Flush();
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static int FindFreePort(int preferredPort)
+        {
+            for (int p = preferredPort; p < preferredPort + 30; p++)
+            {
+                try
+                {
+                    var l = new TcpListener(IPAddress.Loopback, p);
+                    l.Start();
+                    l.Stop();
+                    return p;
+                }
+                catch { }
+            }
+            return preferredPort;
         }
     }
 
     internal sealed class TrayAppContext : ApplicationContext
     {
+        private readonly string _appDir;
         private readonly string _dataDir;
         private readonly int _port;
         private readonly string _defaultPath;
         private readonly bool _silent;
         private readonly string _appTitle;
+        private readonly Icon _appIcon;
         private readonly NotifyIcon _tray;
-        private string _appDir;
+        private readonly SynchronizationContext _uiSync;
         private string _nodeExe;
         private Process _nodeProc;
+        private FramelessWebForm _mainWindow;
+        private FramelessWebForm _cookieWindow;
         private bool _exiting;
+        private bool _notifiedHide;
 
-        public TrayAppContext(int port, string defaultPath, bool silent)
+        public TrayAppContext(string appDir, int port, string defaultPath, bool silent)
         {
+            _appDir = appDir;
             _port = port;
             _defaultPath = defaultPath;
             _silent = silent;
             _appTitle = "云盘直下盒 · CloudPan Direct";
             _dataDir = BundleHelper.DataDir;
-
-            Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+            _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+            _uiSync = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
             var menu = new ContextMenuStrip();
-            var itemMain = new ToolStripMenuItem("打开云盘直下盒", null, (s, e) => BrowserLauncher.OpenAppWindow(BaseUrl + "/"));
+            var itemMain = new ToolStripMenuItem("打开云盘直下盒", null, (s, e) => OpenMainWindow("/"));
             itemMain.Font = new Font(itemMain.Font, FontStyle.Bold);
-            var itemCookie = new ToolStripMenuItem("独立窗口：扫码取 Cookie 工具", null, (s, e) => BrowserLauncher.OpenAppWindow(BaseUrl + "/cookie"));
-            var itemBrowser = new ToolStripMenuItem("在默认浏览器中打开", null, (s, e) => BrowserLauncher.OpenInDefaultBrowser(BaseUrl + _defaultPath));
+            var itemCookie = new ToolStripMenuItem("独立窗口：扫码取 Cookie 工具", null, (s, e) => OpenCookieWindow(BaseUrl + "/cookie"));
+            var itemBrowser = new ToolStripMenuItem("在默认浏览器中打开", null, (s, e) => OpenExternalUrl(BaseUrl + _defaultPath));
 
             menu.Items.Add(itemMain);
             menu.Items.Add(itemCookie);
@@ -456,35 +793,26 @@ namespace YmPanLocal
 
             _tray = new NotifyIcon
             {
-                Icon = appIcon,
+                Icon = _appIcon,
                 Text = _appTitle + " (127.0.0.1:" + _port + ")",
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _tray.DoubleClick += (s, e) => BrowserLauncher.OpenAppWindow(BaseUrl + _defaultPath);
+            _tray.DoubleClick += (s, e) => OpenMainWindow(_defaultPath);
 
             try
             {
-                _appDir = BundleHelper.EnsureAppExtracted();
                 _nodeExe = BundleHelper.ResolveOrExtractNode(_tray);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("初始化程序资源失败：" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("初始化内置运行环境失败：" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 _tray.Visible = false;
                 Environment.Exit(1);
                 return;
             }
 
-            if (string.IsNullOrEmpty(_nodeExe))
-            {
-                MessageBox.Show("未找到可用的 Node.js 运行时。", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                _tray.Visible = false;
-                Environment.Exit(1);
-                return;
-            }
-
-            if (!StartNodeServer())
+            if (string.IsNullOrEmpty(_nodeExe) || !StartNodeServer())
             {
                 _tray.Visible = false;
                 Environment.Exit(1);
@@ -494,14 +822,11 @@ namespace YmPanLocal
             if (WaitForServerReady(10000))
             {
                 WriteRuntimePort(_dataDir, _port);
+                StartIpcListener();
                 if (!_silent)
                 {
-                    BrowserLauncher.OpenAppWindow(BaseUrl + _defaultPath);
-                    _tray.ShowBalloonTip(
-                        2400,
-                        _appTitle,
-                        "已启动并在系统托盘运行，右键托盘图标可切换独立 Cookie 窗口或退出。",
-                        ToolTipIcon.Info);
+                    if (_defaultPath == "/cookie") OpenCookieWindow(BaseUrl + "/cookie");
+                    else OpenMainWindow("/");
                 }
             }
             else
@@ -515,6 +840,98 @@ namespace YmPanLocal
         }
 
         private string BaseUrl { get { return "http://127.0.0.1:" + _port; } }
+
+        private void StartIpcListener()
+        {
+            string pipeName = IpcHelper.PipeNameForBuild(BundleHelper.GetBuildId());
+            var t = new Thread(() =>
+            {
+                while (!_exiting)
+                {
+                    try
+                    {
+                        using (var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1))
+                        {
+                            server.WaitForConnection();
+                            using (var sr = new StreamReader(server, Encoding.UTF8))
+                            {
+                                string cmd = (sr.ReadLine() ?? "").Trim();
+                                if (!_exiting)
+                                {
+                                    _uiSync.Post(_ =>
+                                    {
+                                        if (cmd.Equals("SHOW:/cookie", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            OpenCookieWindow(BaseUrl + "/cookie");
+                                        }
+                                        else
+                                        {
+                                            OpenMainWindow("/");
+                                        }
+                                    }, null);
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        Thread.Sleep(250);
+                    }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void OpenMainWindow(string path)
+        {
+            if (_mainWindow == null || _mainWindow.IsDisposed)
+            {
+                _mainWindow = new FramelessWebForm(
+                    _appTitle,
+                    BaseUrl + path,
+                    BaseUrl,
+                    new Size(1220, 790),
+                    true,
+                    _appIcon,
+                    uri => OpenCookieWindow(uri),
+                    () =>
+                    {
+                        if (!_notifiedHide)
+                        {
+                            _notifiedHide = true;
+                            _tray.ShowBalloonTip(2200, "云盘直下盒", "窗口已收起到系统托盘，后台下载继续运行；双击托盘图标可随时恢复。", ToolTipIcon.Info);
+                        }
+                    });
+            }
+            _mainWindow.BringToFrontAndShow();
+        }
+
+        private void OpenCookieWindow(string uri)
+        {
+            if (_cookieWindow == null || _cookieWindow.IsDisposed)
+            {
+                _cookieWindow = new FramelessWebForm(
+                    "扫码取 Cookie 独立工具 · 云盘直下盒",
+                    uri,
+                    BaseUrl,
+                    new Size(1020, 740),
+                    false,
+                    _appIcon,
+                    null,
+                    null);
+            }
+            else
+            {
+                _cookieWindow.NavigateTo(uri);
+            }
+            _cookieWindow.BringToFrontAndShow();
+        }
+
+        private static void OpenExternalUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch { }
+        }
 
         private bool StartNodeServer()
         {
@@ -605,6 +1022,7 @@ namespace YmPanLocal
             StopNodeServer();
             if (StartNodeServer() && WaitForServerReady(8000))
             {
+                if (_mainWindow != null && !_mainWindow.IsDisposed) _mainWindow.NavigateTo(BaseUrl + "/");
                 _tray.ShowBalloonTip(2000, _appTitle, "后台服务已重启完成。", ToolTipIcon.Info);
             }
         }
@@ -731,6 +1149,8 @@ namespace YmPanLocal
         private void ExitGracefully()
         {
             _exiting = true;
+            if (_cookieWindow != null && !_cookieWindow.IsDisposed) _cookieWindow.ForceClose();
+            if (_mainWindow != null && !_mainWindow.IsDisposed) _mainWindow.ForceClose();
             _tray.Visible = false;
             _tray.Dispose();
             StopNodeServer();
@@ -745,6 +1165,7 @@ namespace YmPanLocal
         [STAThread]
         private static void Main(string[] args)
         {
+            try { NativeWin32.SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -768,25 +1189,36 @@ namespace YmPanLocal
                 }
             }
 
-            string dataDir = BundleHelper.DataDir;
             string currentBuildId = BundleHelper.GetBuildId();
 
-            // Only reuse an existing server if it is the EXACT same CloudPan Direct buildId!
-            // If an older version (e.g. old YM-Pan工具箱.exe) is occupying 3721, skip it and bind a fresh free port!
-            int checkPort = explicitPort ? requestedPort : TrayAppContext.ReadRuntimePort(dataDir);
-            if (TrayAppContext.ProbeMatchingServer(checkPort, currentBuildId, 450))
+            // If exact same build is already running, bring its native frameless window to front via IPC!
+            if (!explicitPort && IpcHelper.TrySignalExistingInstance(currentBuildId, defaultPath))
             {
-                BrowserLauncher.OpenAppWindow("http://127.0.0.1:" + checkPort + defaultPath);
-                return;
-            }
-            if (checkPort != 3721 && !explicitPort && TrayAppContext.ProbeMatchingServer(3721, currentBuildId, 450))
-            {
-                BrowserLauncher.OpenAppWindow("http://127.0.0.1:3721" + defaultPath);
                 return;
             }
 
-            int finalPort = explicitPort ? requestedPort : TrayAppContext.FindFreePort(3721);
-            Application.Run(new TrayAppContext(finalPort, defaultPath, silent));
+            // Extract embedded app + WebView2 wrapper DLLs and wire AssemblyResolve BEFORE creating any Form!
+            string appDir;
+            try
+            {
+                appDir = BundleHelper.EnsureAppExtracted();
+                BundleHelper.RegisterWebView2Resolver(appDir);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("初始化程序资源失败：" + ex.Message, "云盘直下盒", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            int finalPort = explicitPort ? requestedPort : IpcHelper.FindFreePort(3721);
+            RunApp(appDir, finalPort, defaultPath, silent);
+        }
+
+        // Separate method ensures CLR JIT only loads WebView2 assemblies AFTER AssemblyResolve is registered!
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void RunApp(string appDir, int port, string defaultPath, bool silent)
+        {
+            Application.Run(new TrayAppContext(appDir, port, defaultPath, silent));
         }
     }
 }

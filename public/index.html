@@ -5,9 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>云盘直下盒 · CloudPan Direct</title>
   <link rel="icon" href="/favicon.ico" />
-  <link rel="stylesheet" href="/styles.css?v=v2" />
+  <link rel="stylesheet" href="/styles.css?v=v21" />
 </head>
 <body>
+  <div class="win-resize-edges" aria-hidden="true">
+    <div class="rz rz-n" data-rz="n"></div>
+    <div class="rz rz-s" data-rz="s"></div>
+    <div class="rz rz-w" data-rz="w"></div>
+    <div class="rz rz-e" data-rz="e"></div>
+    <div class="rz rz-nw" data-rz="nw"></div>
+    <div class="rz rz-ne" data-rz="ne"></div>
+    <div class="rz rz-sw" data-rz="sw"></div>
+    <div class="rz rz-se" data-rz="se"></div>
+  </div>
   <div class="blueprint-grid" aria-hidden="true"></div>
   <div class="cad-cross" id="cadCross" aria-hidden="true">
     <div class="cad-cross-x"></div>
@@ -39,20 +49,34 @@
         </button>
       </nav>
 
-      <div class="topbar-tools">
-        <button class="kbd-trigger" id="btnFocusInput" type="button" title="快捷键 Ctrl+K 聚焦分享链接输入框">
-          <i data-lucide="search" class="icon-sm"></i>
-          <span>粘贴链接</span>
-          <span class="kbd">Ctrl K</span>
-        </button>
-        <button class="btn btn-sm" id="btnTopOpenDir" type="button" title="打开默认下载目录">
-          <i data-lucide="folder-open" class="icon-sm"></i>
-          <span>下载目录</span>
-        </button>
-        <a class="portal-link" href="/cookie" target="_blank" title="独立窗口打开纯扫码取 Cookie 工具">
-          <i data-lucide="qr-code" class="icon-sm"></i>
-          <span>独立扫码工具 ↗</span>
-        </a>
+      <div class="topbar-right">
+        <div class="topbar-tools">
+          <button class="kbd-trigger" id="btnFocusInput" type="button" title="快捷键 Ctrl+K 聚焦分享链接输入框">
+            <i data-lucide="search" class="icon-sm"></i>
+            <span class="kbd-text">粘贴链接</span>
+            <span class="kbd">Ctrl K</span>
+          </button>
+          <button class="btn btn-sm" id="btnTopOpenDir" type="button" title="打开默认下载目录" style="height:30px;">
+            <i data-lucide="folder-open" class="icon-sm"></i>
+            <span class="hide-md">下载目录</span>
+          </button>
+          <a class="portal-link" href="/cookie" target="_blank" title="独立窗口打开纯扫码取 Cookie 工具">
+            <i data-lucide="qr-code" class="icon-sm"></i>
+            <span><span class="hide-sm">独立</span>扫码<span class="hide-md">工具</span> ↗</span>
+          </a>
+        </div>
+
+        <div class="win-controls" aria-label="窗口控制">
+          <button class="win-btn" id="winMin" type="button" title="最小化">
+            <i data-lucide="minus" class="icon-sm"></i>
+          </button>
+          <button class="win-btn" id="winMax" type="button" title="最大化">
+            <i data-lucide="square" class="icon-sm"></i>
+          </button>
+          <button class="win-btn win-close" id="winClose" type="button" title="关闭到系统托盘">
+            <i data-lucide="x" class="icon-sm"></i>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -148,7 +172,7 @@
 
             <div class="file-index-head">
               <div><input type="checkbox" id="chkAll" title="全选当前目录文件" /></div>
-              <div>NO.</div>
+              <div class="col-no">NO.</div>
               <div>名称 / DIRECTORY</div>
               <div style="text-align:right;">大小</div>
               <div style="text-align:right;">操作</div>
@@ -412,6 +436,7 @@
 
   <script src="/vendor/lucide.min.js"></script>
   <script src="/vendor/qrcode.js"></script>
-  <script src="/app.js?v=v2"></script>
+  <script src="/window-chrome.js?v=v21"></script>
+  <script src="/app.js?v=v21"></script>
 </body>
 </html>

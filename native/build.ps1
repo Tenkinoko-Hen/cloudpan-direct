@@ -107,7 +107,29 @@ $appIco = Join-Path $buildTmp 'app.ico'
 Save-AppIco $appIco
 Copy-Item -Force $appIco (Join-Path $root 'public\favicon.ico')
 
-# 2. Pack app.zip (all web UI, core logic, upstream MIT protocols)
+# 1.5 Ensure Microsoft.Web.WebView2 SDK DLLs exist (auto-fetch from NuGet if needed)
+$wvDir = Join-Path $root 'native\webview2'
+$wvCore = Join-Path $wvDir 'Microsoft.Web.WebView2.Core.dll'
+$wvForms = Join-Path $wvDir 'Microsoft.Web.WebView2.WinForms.dll'
+$wvLoader = Join-Path $wvDir 'WebView2Loader.dll'
+if (-not ((Test-Path $wvCore) -and (Test-Path $wvForms) -and (Test-Path $wvLoader))) {
+  Write-Host "Fetching Microsoft.Web.WebView2 1.0.2903.40 from NuGet..."
+  New-Item -ItemType Directory -Force -Path $wvDir | Out-Null
+  $nupkg = Join-Path $buildTmp 'webview2.nupkg'
+  curl.exe -sL 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg' -o $nupkg
+  $nz = [System.IO.Compression.ZipFile]::OpenRead($nupkg)
+  foreach ($kv in @{
+    'lib/net462/Microsoft.Web.WebView2.Core.dll' = $wvCore
+    'lib/net462/Microsoft.Web.WebView2.WinForms.dll' = $wvForms
+    'runtimes/win-x64/native/WebView2Loader.dll' = $wvLoader
+  }.GetEnumerator()) {
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($nz.GetEntry($kv.Key), $kv.Value, $true)
+  }
+  $nz.Dispose()
+  Remove-Item -Force $nupkg
+}
+
+# 2. Pack app.zip (all web UI, core logic, upstream MIT protocols, and WebView2 wrapper DLLs)
 $appZip = Join-Path $buildTmp 'app.zip'
 if (Test-Path $appZip) { Remove-Item -Force $appZip }
 
@@ -132,6 +154,9 @@ foreach ($sub in @('core', 'upstream', 'public')) {
     $relPath = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
     Add-ZipFile $_.FullName $relPath
   }
+}
+foreach ($dll in @($wvCore, $wvForms, $wvLoader)) {
+  Add-ZipFile $dll ('webview2/' + (Split-Path -Leaf $dll))
 }
 $archive.Dispose()
 $zipStream.Dispose()
@@ -163,7 +188,7 @@ if (-not (Test-Path $nodeGz)) {
 $trayCs = Join-Path $root 'native\TrayLauncher.cs'
 $exeOut = Join-Path $root '云盘直下盒.exe'
 
-& $csc /nologo /optimize+ /target:winexe /utf8output `
+& $csc /nologo /optimize+ /target:winexe /platform:x64 /utf8output `
   /win32icon:$appIco `
   /resource:"$appZip,app.zip" `
   /resource:"$buildIdFile,build_id.txt" `
@@ -173,6 +198,8 @@ $exeOut = Join-Path $root '云盘直下盒.exe'
   /r:System.Drawing.dll `
   /r:System.IO.Compression.dll `
   /r:System.IO.Compression.FileSystem.dll `
+  /r:"$wvCore" `
+  /r:"$wvForms" `
   /out:$exeOut $trayCs
 
 if ($LASTEXITCODE -ne 0) { throw "编译单文件 云盘直下盒.exe 失败" }

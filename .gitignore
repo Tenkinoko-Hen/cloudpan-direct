@@ -6,6 +6,7 @@ creds.json
 # Build intermediates & compiled single-file binary (distributed via GitHub Releases)
 native/build_tmp/
 native/assets/
+native/webview2/
 *.exe
 *.tmp
 node_modules/

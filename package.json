@@ -1,6 +1,6 @@
 {
   "name": "cloudpan-direct",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "云盘直下盒 (CloudPan Direct) — 多网盘扫码取 Cookie、分享目录浏览与多线程直链高速下载工具",
   "type": "module",
   "engines": {

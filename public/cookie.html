@@ -5,9 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>扫码取 Cookie 独立工具 · 云盘直下盒</title>
   <link rel="icon" href="/favicon.ico" />
-  <link rel="stylesheet" href="/styles.css?v=v2" />
+  <link rel="stylesheet" href="/styles.css?v=v21" />
 </head>
 <body>
+  <div class="win-resize-edges" aria-hidden="true">
+    <div class="rz rz-n" data-rz="n"></div>
+    <div class="rz rz-s" data-rz="s"></div>
+    <div class="rz rz-w" data-rz="w"></div>
+    <div class="rz rz-e" data-rz="e"></div>
+    <div class="rz rz-nw" data-rz="nw"></div>
+    <div class="rz rz-ne" data-rz="ne"></div>
+    <div class="rz rz-sw" data-rz="sw"></div>
+    <div class="rz rz-se" data-rz="se"></div>
+  </div>
   <div class="blueprint-grid" aria-hidden="true"></div>
   <div class="cad-cross" id="cadCross" aria-hidden="true">
     <div class="cad-cross-x"></div>
@@ -25,18 +35,32 @@
         </span>
       </div>
 
-      <div class="topbar-tools">
-        <button class="btn btn-accent-soft btn-sm" id="btnExportJson" type="button">
-          <i data-lucide="file-json" class="icon-sm"></i>
-          <span>导出 JSON</span>
-        </button>
-        <button class="btn btn-sm" id="btnExportEnv" type="button">导出 .env</button>
-        <button class="btn btn-sm" id="btnExportTxt" type="button">导出 TXT</button>
-        <button class="btn btn-sm" id="btnCopyYmpanScript" type="button">复制 ym-pan 导入脚本</button>
-        <a class="portal-link" href="/">
-          <i data-lucide="arrow-left" class="icon-sm"></i>
-          <span>返回云盘直下盒</span>
-        </a>
+      <div class="topbar-right">
+        <div class="topbar-tools">
+          <button class="btn btn-accent-soft btn-sm" id="btnExportJson" type="button" style="height:30px;">
+            <i data-lucide="file-json" class="icon-sm"></i>
+            <span><span class="hide-sm">导出 </span>JSON</span>
+          </button>
+          <button class="btn btn-sm" id="btnExportEnv" type="button" style="height:30px;">.env</button>
+          <button class="btn btn-sm hide-md" id="btnExportTxt" type="button" style="height:30px;">TXT</button>
+          <button class="btn btn-sm hide-md" id="btnCopyYmpanScript" type="button" style="height:30px;">ym-pan 脚本</button>
+          <a class="portal-link" href="/">
+            <i data-lucide="arrow-left" class="icon-sm"></i>
+            <span><span class="hide-sm">返回</span>直下盒</span>
+          </a>
+        </div>
+
+        <div class="win-controls" aria-label="窗口控制">
+          <button class="win-btn" id="winMin" type="button" title="最小化">
+            <i data-lucide="minus" class="icon-sm"></i>
+          </button>
+          <button class="win-btn" id="winMax" type="button" title="最大化">
+            <i data-lucide="square" class="icon-sm"></i>
+          </button>
+          <button class="win-btn win-close" id="winClose" type="button" title="关闭窗口">
+            <i data-lucide="x" class="icon-sm"></i>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -109,6 +133,7 @@
 
   <script src="/vendor/lucide.min.js"></script>
   <script src="/vendor/qrcode.js"></script>
-  <script src="/cookie.js?v=v2"></script>
+  <script src="/window-chrome.js?v=v21"></script>
+  <script src="/cookie.js?v=v21"></script>
 </body>
 </html>
