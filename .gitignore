@@ -1,0 +1,13 @@
+# Local credentials, settings, history & logs (NEVER commit!)
+data/
+creds.json
+*.log
+
+# Build intermediates & compiled single-file binary (distributed via GitHub Releases)
+native/build_tmp/
+native/assets/
+*.exe
+*.tmp
+node_modules/
+.DS_Store
+Thumbs.db

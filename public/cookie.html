@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>扫码取 Cookie 独立工具 · 云盘直下盒</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/styles.css?v=v2" />
+</head>
+<body>
+  <div class="blueprint-grid" aria-hidden="true"></div>
+  <div class="cad-cross" id="cadCross" aria-hidden="true">
+    <div class="cad-cross-x"></div>
+    <div class="cad-cross-y"></div>
+  </div>
+  <div class="top-progress" id="topProgress" aria-hidden="true"></div>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-pulse"></span>
+        <span class="brand-wordmark">
+          <span class="brand-name">扫码取 Cookie 工具</span>
+          <span class="brand-code">COOKIE VAULT</span>
+        </span>
+      </div>
+
+      <div class="topbar-tools">
+        <button class="btn btn-accent-soft btn-sm" id="btnExportJson" type="button">
+          <i data-lucide="file-json" class="icon-sm"></i>
+          <span>导出 JSON</span>
+        </button>
+        <button class="btn btn-sm" id="btnExportEnv" type="button">导出 .env</button>
+        <button class="btn btn-sm" id="btnExportTxt" type="button">导出 TXT</button>
+        <button class="btn btn-sm" id="btnCopyYmpanScript" type="button">复制 ym-pan 导入脚本</button>
+        <a class="portal-link" href="/">
+          <i data-lucide="arrow-left" class="icon-sm"></i>
+          <span>返回云盘直下盒</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="stagger">
+      <div class="hero-header">
+        <div class="hero-top-row">
+          <span class="spec-label"><span class="accent-dot"></span>STANDALONE · 9 QR DRIVES + FEIJIPAN</span>
+          <span class="pill pill-accent" id="readyCountBadge">0 / 10 READY</span>
+        </div>
+        <div class="hero-title-row">
+          <h1 class="hero-title"><span class="accent-slash">/</span>全自动扫码取 Cookie</h1>
+          <div class="row">
+            <button class="btn btn-sm" id="btnOpenCredsFile" type="button">
+              <i data-lucide="folder-open" class="icon-sm"></i>
+              <span>定位本地凭证文件</span>
+            </button>
+            <button class="btn btn-danger btn-sm" id="btnClearAll" type="button">清空全部</button>
+          </div>
+        </div>
+        <p class="hero-sub">
+          直连各网盘官方扫码接口获取 Cookie / Token，仅保存在本机 <span class="mono" id="credsPathHint">creds.json</span>，不经第三方服务器。
+        </p>
+      </div>
+
+      <div class="cred-grid" id="credCardsGrid"></div>
+    </div>
+  </main>
+
+  <!-- QR Scan Modal -->
+  <div class="modal-backdrop" id="qrModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="qrModalTitle">扫码获取凭证</h3>
+        <button class="btn btn-xs" id="btnCloseQrModal" type="button">
+          <i data-lucide="x" class="icon-sm"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="qr-frame">
+          <canvas id="qrCanvas" width="224" height="224" style="display: none;"></canvas>
+          <img id="qrImg" alt="登录二维码" style="display: none;" />
+          <span id="qrLoadingText" class="muted" style="color:#444;">正在向官方接口申请二维码…</span>
+        </div>
+        <div id="qrStatusPill" class="pill pill-accent" style="margin-bottom: 10px;">准备中</div>
+        <div id="qrHintText" class="muted" style="max-width: 360px; margin: 0 auto;"></div>
+        <div id="qrResultBox" style="display: none; margin-top: 14px; text-align: left;">
+          <label class="field-label">已自动获取并保存到本机</label>
+          <div class="code-box mono" id="qrResultText"></div>
+          <div class="row" style="margin-top: 8px; justify-content: flex-end;">
+            <button class="btn btn-inv btn-sm" id="btnCopyQrResult" type="button">
+              <i data-lucide="copy" class="icon-sm"></i>
+              <span>一键复制凭证</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-sm" id="btnRefreshQr" type="button">
+          <i data-lucide="refresh-cw" class="icon-sm"></i>
+          <span>刷新二维码</span>
+        </button>
+        <button class="btn btn-inv btn-sm" id="btnDoneQrModal" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/vendor/lucide.min.js"></script>
+  <script src="/vendor/qrcode.js"></script>
+  <script src="/cookie.js?v=v2"></script>
+</body>
+</html>

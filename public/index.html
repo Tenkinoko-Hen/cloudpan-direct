@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>云盘直下盒 · CloudPan Direct</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/styles.css?v=v2" />
+</head>
+<body>
+  <div class="blueprint-grid" aria-hidden="true"></div>
+  <div class="cad-cross" id="cadCross" aria-hidden="true">
+    <div class="cad-cross-x"></div>
+    <div class="cad-cross-y"></div>
+  </div>
+  <div class="top-progress" id="topProgress" aria-hidden="true"></div>
+
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brandHome" title="回到解析主页">
+        <span class="brand-pulse"></span>
+        <span class="brand-wordmark">
+          <span class="brand-name">云盘直下盒</span>
+          <span class="brand-code">PAN DIRECT · V2</span>
+        </span>
+      </div>
+
+      <nav class="nav-links" role="tablist">
+        <button class="nav-link active" data-tab="parse" type="button">
+          <span>解析下载</span>
+        </button>
+        <button class="nav-link" data-tab="downloads" type="button">
+          <span>下载队列</span>
+          <span class="nav-count" id="navDlBadge">0</span>
+        </button>
+        <button class="nav-link" data-tab="cookie" type="button">
+          <span>扫码取 Cookie</span>
+          <span class="nav-count" id="navCredBadge">0/10</span>
+        </button>
+      </nav>
+
+      <div class="topbar-tools">
+        <button class="kbd-trigger" id="btnFocusInput" type="button" title="快捷键 Ctrl+K 聚焦分享链接输入框">
+          <i data-lucide="search" class="icon-sm"></i>
+          <span>粘贴链接</span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+        <button class="btn btn-sm" id="btnTopOpenDir" type="button" title="打开默认下载目录">
+          <i data-lucide="folder-open" class="icon-sm"></i>
+          <span>下载目录</span>
+        </button>
+        <a class="portal-link" href="/cookie" target="_blank" title="独立窗口打开纯扫码取 Cookie 工具">
+          <i data-lucide="qr-code" class="icon-sm"></i>
+          <span>独立扫码工具 ↗</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ==================== VIEW 1: 解析下载（非对称双栏） ==================== -->
+    <section class="view active" id="view-parse">
+      <div class="asymmetric-grid">
+        <!-- LEFT PRIMARY WORKSPACE -->
+        <div class="stagger">
+          <div class="hero-header">
+            <div class="hero-top-row">
+              <span class="spec-label"><span class="accent-dot"></span>FIG.01 — CLOUDPAN DIRECT · TURBO V2</span>
+              <span class="spec-label">11 DRIVES · RAW SOCKET · AUTO HEADERS</span>
+            </div>
+            <div class="hero-title-row">
+              <h1 class="hero-title"><span class="accent-slash">/</span>云盘直下盒</h1>
+              <span class="muted">本地扫码取凭证 · 浏览分享目录 · 自动带请求头多线程直下</span>
+            </div>
+          </div>
+
+          <!-- Unified Parse Command Bar -->
+          <div class="panel">
+            <div class="parse-bar">
+              <span class="parse-bar-icon"><i data-lucide="link-2" class="icon"></i></span>
+              <input class="url-in" id="inShareUrl" type="text" placeholder="粘贴网盘分享链接或整段分享文案（自动识别网盘与提取码）…" />
+              <input class="pwd-in" id="inSharePwd" type="text" placeholder="提取码" />
+              <button class="btn btn-inv btn-parse-go" id="btnParse" type="button">
+                <span>解析</span>
+                <span class="mono" style="font-size:12px;">↵</span>
+              </button>
+            </div>
+
+            <div class="drive-strip" id="driveBar"></div>
+
+            <div id="missingCredBanner" class="callout callout-warn" style="display: none;">
+              <span id="missingCredText"></span>
+              <button class="btn btn-accent btn-sm" id="btnInlineQr" type="button">
+                <i data-lucide="qr-code" class="icon-sm"></i>
+                <span>立即扫码获取 ↗</span>
+              </button>
+            </div>
+
+            <div id="parseFeedback" style="display: none;"></div>
+          </div>
+
+          <!-- 3-Card Capability Strip (hidden automatically once a directory is loaded) -->
+          <div class="cap-grid" id="capStrip">
+            <button class="cap-card" type="button" id="capGoCookie">
+              <span class="cap-card-icon"><i data-lucide="qr-code" class="icon"></i></span>
+              <h3>全自动扫码取 Cookie</h3>
+              <p>9 家网盘扫码 + 小飞机账密换令牌，仅存本机并自动续期轮换，支持一键导出。</p>
+            </button>
+            <button class="cap-card" type="button" id="capGoTurbo">
+              <span class="cap-card-icon"><i data-lucide="zap" class="icon"></i></span>
+              <h3>Turbo v2 多线程引擎</h3>
+              <p>独立 TCP 套接字 + 多 CDN 节点轮询 + 4 MB 动态滑窗分片，最高 64 线程自动防限流。</p>
+            </button>
+            <button class="cap-card" type="button" id="capFocusParse">
+              <span class="cap-card-icon"><i data-lucide="folder-down" class="icon"></i></span>
+              <h3>目录浏览与整夹直下</h3>
+              <p>逐层打开子目录、勾选批量或整夹递归下载，自动保留原文件夹结构并定位文件。</p>
+            </button>
+          </div>
+
+          <!-- FIG.02: Numbered Directory & File Index (.srow) -->
+          <div class="panel" id="browserCard" style="display: none;">
+            <div class="browser-bar">
+              <div class="row">
+                <span class="spec-label"><span class="accent-dot"></span>FIG.02</span>
+                <button class="btn btn-sm" id="btnBack" type="button" style="display: none;">
+                  <i data-lucide="arrow-left" class="icon-sm"></i>
+                  <span>返回上级</span>
+                </button>
+                <div class="breadcrumbs" id="breadcrumbs"></div>
+                <span class="muted mono" id="listSummary" style="font-size:11.5px;"></span>
+              </div>
+              <div class="row">
+                <button class="btn btn-inv btn-sm" id="btnBatchDownload" type="button">
+                  <i data-lucide="download" class="icon-sm"></i>
+                  <span>批量下载</span>
+                </button>
+                <button class="btn btn-accent-soft btn-sm" id="btnRecursiveDownload" type="button">
+                  <i data-lucide="folder-down" class="icon-sm"></i>
+                  <span>整夹递归下载</span>
+                </button>
+                <button class="btn btn-sm" id="btnBatchLinks" type="button">
+                  <i data-lucide="copy" class="icon-sm"></i>
+                  <span>仅取直链</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="file-index-head">
+              <div><input type="checkbox" id="chkAll" title="全选当前目录文件" /></div>
+              <div>NO.</div>
+              <div>名称 / DIRECTORY</div>
+              <div style="text-align:right;">大小</div>
+              <div style="text-align:right;">操作</div>
+            </div>
+            <div class="file-index-list" id="fileRows"></div>
+          </div>
+
+          <!-- Optional Direct Link Detail Panel -->
+          <div class="panel" id="linkCard" style="display: none;">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <i data-lucide="paperclip" class="icon"></i>
+                <span id="linkFileName">直链详情</span>
+              </h2>
+              <div class="row">
+                <button class="btn btn-inv btn-sm" id="btnDirectDownloadNow" type="button">
+                  <i data-lucide="download" class="icon-sm"></i>
+                  <span>立即高速下载</span>
+                </button>
+                <button class="btn btn-sm" id="btnCloseLinkCard" type="button">收起</button>
+              </div>
+            </div>
+            <div class="code-box mono" id="linkUrlBox"></div>
+            <div id="linkHeadersBox" class="code-box mono" style="display: none; margin-top: 8px;"></div>
+            <div id="linkNoteText" class="muted" style="margin-top: 8px;"></div>
+            <div class="row" style="margin-top: 10px;">
+              <button class="btn btn-sm" id="btnCopyLink" type="button">复制直链</button>
+              <button class="btn btn-sm" id="btnCopyAria" type="button">复制 aria2 命令</button>
+              <button class="btn btn-sm" id="btnCopyCurl" type="button">复制 cURL 命令</button>
+            </div>
+            <div id="batchLinksOut" style="margin-top: 10px;"></div>
+          </div>
+
+          <!-- FIG.03: Recent Parse History -->
+          <div class="panel" id="historyCard" style="display: none;">
+            <div class="panel-head" style="margin-bottom: 10px; padding-bottom: 8px;">
+              <span class="spec-label"><span class="accent-dot"></span>FIG.03 — RECENT HISTORY</span>
+              <button class="btn btn-xs" id="btnClearHistory" type="button">清空历史</button>
+            </div>
+            <div class="history-list" id="historyList"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT STICKY UTILITY & TRANSFER DOCK -->
+        <aside class="sticky-dock stagger">
+          <!-- KPI & Turbo Controls -->
+          <div class="panel">
+            <div class="panel-head" style="margin-bottom: 12px; padding-bottom: 10px;">
+              <span class="spec-label"><span class="accent-dot"></span>LIVE ENGINE · TURBO V2</span>
+              <button class="btn btn-xs" id="btnJumpDownloads" type="button">全部队列 ↗</button>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-cell">
+                <div class="kpi-val accent" id="kpiSpeed">0.0</div>
+                <div class="kpi-sub" id="kpiSpeedUnit">MB/S 实时总速</div>
+                <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiSpeedBar"></div></div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-val" id="kpiActive">0</div>
+                <div class="kpi-sub" id="kpiActiveSub">活跃任务 / 共 0</div>
+                <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiCredBar" style="background:var(--ok);"></div></div>
+              </div>
+            </div>
+
+            <div class="turbo-controls">
+              <div>
+                <label class="field-label">单文件线程</label>
+                <select class="select mono" id="dockSegments">
+                  <option value="8">8 线程</option>
+                  <option value="16">16 线程</option>
+                  <option value="24">24 线程 (推荐)</option>
+                  <option value="32">32 线程 (高速)</option>
+                  <option value="48">48 线程 (激进)</option>
+                  <option value="64">64 线程 (极限)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">滑窗分片</label>
+                <select class="select mono" id="dockChunkMB">
+                  <option value="2">2 MB (破突发)</option>
+                  <option value="4">4 MB (推荐)</option>
+                  <option value="8">8 MB (稳态)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="muted" style="margin-top: 8px; font-size: 11.5px;">
+              修改线程后，新任务或「暂停 → 继续」即生效；遇网盘限流会自动降并发防断连。
+            </div>
+          </div>
+
+          <!-- Live Queue Stream inside Dock -->
+          <div class="panel">
+            <div class="panel-head" style="margin-bottom: 10px; padding-bottom: 8px;">
+              <span class="spec-label"><span class="accent-dot"></span>TRANSFER STREAM</span>
+              <span class="muted mono" id="dockTaskCount" style="font-size:11px;">0 TASKS</span>
+            </div>
+            <div class="dock-task-list" id="dockTaskList"></div>
+          </div>
+
+          <!-- Quick 9-Drive QR Cookie Status Matrix -->
+          <div class="panel">
+            <div class="panel-head" style="margin-bottom: 10px; padding-bottom: 8px;">
+              <span class="spec-label"><span class="accent-dot"></span>QUICK COOKIE MATRIX</span>
+              <button class="btn btn-xs" id="btnJumpCookie" type="button">凭证管理 ↗</button>
+            </div>
+            <div class="cookie-matrix" id="cookieMatrix"></div>
+            <div class="muted" style="margin-top: 8px; font-size: 11.5px;">点击任意网盘直接弹出官方二维码扫码获取 Cookie。</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: 下载队列（完整管理） ==================== -->
+    <section class="view" id="view-downloads">
+      <div class="stagger">
+        <div class="hero-header">
+          <div class="hero-top-row">
+            <span class="spec-label"><span class="accent-dot"></span>FIG.02 — TRANSFER QUEUE & ENGINE CONFIG</span>
+            <span class="spec-label">RAW TCP · MULTI-IP CDN · ADAPTIVE BACKOFF</span>
+          </div>
+          <div class="hero-title-row">
+            <h1 class="hero-title"><span class="accent-slash">/</span>下载队列与加速设置</h1>
+            <span class="muted">支持断点续传、失败自动重新取链、下载完一键在资源管理器中定位文件</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="dl-toolbar">
+            <div>
+              <label class="field-label">默认下载保存目录</label>
+              <div class="row">
+                <div class="f1">
+                  <input class="input mono" id="inDownloadDir" type="text" placeholder="例如 C:\Users\...\Downloads\CloudPanDirect" />
+                </div>
+                <button class="btn btn-sm" id="btnPickFolder" type="button">
+                  <i data-lucide="folder-edit" class="icon-sm"></i>
+                  <span>选择目录</span>
+                </button>
+                <button class="btn btn-sm" id="btnSaveDir" type="button">应用路径</button>
+                <button class="btn btn-accent-soft btn-sm" id="btnOpenDownloadDir" type="button">
+                  <i data-lucide="folder-open" class="icon-sm"></i>
+                  <span>打开文件夹</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div>
+                <label class="field-label">单文件线程</label>
+                <select class="select mono" id="selSegments" style="width: 148px;">
+                  <option value="8">8 线程</option>
+                  <option value="16">16 线程</option>
+                  <option value="24">24 线程 · 推荐</option>
+                  <option value="32">32 线程 · 高速</option>
+                  <option value="48">48 线程 · 激进</option>
+                  <option value="64">64 线程 · 极限</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">滑窗分片</label>
+                <select class="select mono" id="selChunkMB" style="width: 126px;">
+                  <option value="2">2 MB</option>
+                  <option value="4">4 MB · 推荐</option>
+                  <option value="8">8 MB</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">同时下载数</label>
+                <select class="select mono" id="selConcurrency" style="width: 92px;">
+                  <option value="1">1 个</option>
+                  <option value="2">2 个</option>
+                  <option value="3">3 个</option>
+                  <option value="5">5 个</option>
+                </select>
+              </div>
+              <div style="align-self: flex-end;">
+                <button class="btn btn-sm" id="btnClearFinished" type="button">清空已完成</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="taskList" class="task-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: 扫码取 Cookie（凭证库） ==================== -->
+    <section class="view" id="view-cookie">
+      <div class="stagger">
+        <div class="hero-header">
+          <div class="hero-top-row">
+            <span class="spec-label"><span class="accent-dot"></span>FIG.03 — LOCAL COOKIE VAULT</span>
+            <span class="spec-label">ZERO CLOUD STORAGE · AUTO REFRESH</span>
+          </div>
+          <div class="hero-title-row">
+            <h1 class="hero-title"><span class="accent-slash">/</span>扫码取 Cookie 凭证库</h1>
+            <div class="row">
+              <button class="btn btn-accent-soft btn-sm" id="btnExportJson" type="button">
+                <i data-lucide="file-json" class="icon-sm"></i>
+                <span>导出 JSON</span>
+              </button>
+              <button class="btn btn-sm" id="btnExportEnv" type="button">导出 .env</button>
+              <button class="btn btn-sm" id="btnCopyYmpanScript" type="button">复制 ym-pan 导入脚本</button>
+              <button class="btn btn-sm" id="btnOpenCredsFile" type="button">
+                <i data-lucide="folder-open" class="icon-sm"></i>
+                <span>定位凭证文件</span>
+              </button>
+            </div>
+          </div>
+          <p class="hero-sub">
+            凭证直连各网盘官方接口获取，仅保存在本机 <span class="mono" id="credsPathHint">creds.json</span>；夸克/UC 的 __puus 与阿里/迅雷令牌自动续期回写。
+          </p>
+        </div>
+
+        <div class="cred-grid" id="credCardsGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== QR Scan Modal ==================== -->
+  <div class="modal-backdrop" id="qrModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+      <div class="modal-head">
+        <h3 class="modal-title" id="qrModalTitle">扫码获取凭证</h3>
+        <button class="btn btn-xs" id="btnCloseQrModal" type="button">
+          <i data-lucide="x" class="icon-sm"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="qr-frame">
+          <canvas id="qrCanvas" width="224" height="224" style="display: none;"></canvas>
+          <img id="qrImg" alt="登录二维码" style="display: none;" />
+          <span id="qrLoadingText" class="muted" style="color:#444;">正在向官方接口申请二维码…</span>
+        </div>
+        <div id="qrStatusPill" class="pill pill-accent" style="margin-bottom: 10px;">准备中</div>
+        <div id="qrHintText" class="muted" style="max-width: 360px; margin: 0 auto;"></div>
+        <div id="qrResultBox" style="display: none; margin-top: 14px; text-align: left;">
+          <label class="field-label">已自动保存到本机的凭证</label>
+          <div class="code-box mono" id="qrResultText"></div>
+          <div class="row" style="margin-top: 8px; justify-content: flex-end;">
+            <button class="btn btn-inv btn-sm" id="btnCopyQrResult" type="button">
+              <i data-lucide="copy" class="icon-sm"></i>
+              <span>一键复制凭证</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-sm" id="btnRefreshQr" type="button">
+          <i data-lucide="refresh-cw" class="icon-sm"></i>
+          <span>刷新二维码</span>
+        </button>
+        <button class="btn btn-inv btn-sm" id="btnDoneQrModal" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/vendor/lucide.min.js"></script>
+  <script src="/vendor/qrcode.js"></script>
+  <script src="/app.js?v=v2"></script>
+</body>
+</html>
