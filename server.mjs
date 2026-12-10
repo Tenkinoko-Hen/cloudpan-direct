@@ -176,6 +176,8 @@ async function handleApi(req, res, url) {
   if (method === 'GET' && p === '/api/bootstrap') {
     return sendJson(res, {
       ok: true,
+      appName: 'cloudpan-direct',
+      buildId: process.env.CLOUDPAN_BUILD_ID || 'dev',
       drives: DRIVES.map(({ re, ...rest }) => ({ ...rest, pattern: re.source })),
       credsDef: CREDS,
       qrHints: QR_HINTS,

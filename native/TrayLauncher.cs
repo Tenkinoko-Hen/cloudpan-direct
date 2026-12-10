@@ -171,10 +171,15 @@ namespace YmPanLocal
             }
         }
 
+        public static string GetBuildId()
+        {
+            string id = ReadEmbeddedText("build_id.txt");
+            return string.IsNullOrEmpty(id) ? "default" : id;
+        }
+
         public static string EnsureAppExtracted()
         {
-            string buildId = ReadEmbeddedText("build_id.txt");
-            if (string.IsNullOrEmpty(buildId)) buildId = "default";
+            string buildId = GetBuildId();
 
             string appDir = Path.Combine(LocalRoot, "app", buildId);
             string marker = Path.Combine(appDir, ".extracted");
@@ -529,6 +534,7 @@ namespace YmPanLocal
                     StandardErrorEncoding = Encoding.UTF8
                 };
                 psi.EnvironmentVariables["YMPAN_DATA_DIR"] = _dataDir;
+                psi.EnvironmentVariables["CLOUDPAN_BUILD_ID"] = BundleHelper.GetBuildId();
 
                 var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 Directory.CreateDirectory(_dataDir);
@@ -603,7 +609,7 @@ namespace YmPanLocal
             }
         }
 
-        public static bool ProbeYmPanServer(int port, int timeoutMs)
+        public static bool ProbeMatchingServer(int port, string expectedBuildId, int timeoutMs)
         {
             try
             {
@@ -618,7 +624,8 @@ namespace YmPanLocal
                     using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                     {
                         string text = sr.ReadToEnd();
-                        return text.Contains("\"credStore\"") && text.Contains("\"drives\"");
+                        return text.Contains("\"appName\":\"cloudpan-direct\"")
+                            && text.Contains("\"buildId\":\"" + expectedBuildId + "\"");
                     }
                 }
             }
@@ -675,7 +682,7 @@ namespace YmPanLocal
             while (sw.ElapsedMilliseconds < maxWaitMs)
             {
                 if (_nodeProc != null && _nodeProc.HasExited) return false;
-                if (ProbeYmPanServer(_port, 400)) return true;
+                if (ProbeMatchingServer(_port, BundleHelper.GetBuildId(), 400)) return true;
                 Thread.Sleep(150);
             }
             return false;
@@ -762,15 +769,17 @@ namespace YmPanLocal
             }
 
             string dataDir = BundleHelper.DataDir;
+            string currentBuildId = BundleHelper.GetBuildId();
 
-            // Check if an existing YM-Pan instance is already running
+            // Only reuse an existing server if it is the EXACT same CloudPan Direct buildId!
+            // If an older version (e.g. old YM-Pan工具箱.exe) is occupying 3721, skip it and bind a fresh free port!
             int checkPort = explicitPort ? requestedPort : TrayAppContext.ReadRuntimePort(dataDir);
-            if (TrayAppContext.ProbeYmPanServer(checkPort, 450))
+            if (TrayAppContext.ProbeMatchingServer(checkPort, currentBuildId, 450))
             {
                 BrowserLauncher.OpenAppWindow("http://127.0.0.1:" + checkPort + defaultPath);
                 return;
             }
-            if (checkPort != 3721 && !explicitPort && TrayAppContext.ProbeYmPanServer(3721, 450))
+            if (checkPort != 3721 && !explicitPort && TrayAppContext.ProbeMatchingServer(3721, currentBuildId, 450))
             {
                 BrowserLauncher.OpenAppWindow("http://127.0.0.1:3721" + defaultPath);
                 return;
