@@ -44,10 +44,31 @@ export function sanitizeRelativeSubdir(relPath = '') {
   return parts.join(path.sep);
 }
 
-function getUniqueTargetPath(dir, fileName, reservedPaths) {
+function canResumeExistingCheckpoint(candidate, expectedSize, reservedPaths) {
+  if (reservedPaths.has(candidate.toLowerCase())) return false;
+  if (fs.existsSync(candidate)) return false;
+  const partPath = candidate + '.part';
+  const metaPath = candidate + '.ymmeta.json';
+  if (!fs.existsSync(partPath) || !fs.existsSync(metaPath)) return false;
+  try {
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    if (!meta || meta.v !== 2 || !Array.isArray(meta.pieces) || !meta.totalSize) return false;
+    if (expectedSize > 0 && Number(meta.totalSize) !== Number(expectedSize)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getUniqueTargetPath(dir, fileName, reservedPaths, expectedSize = 0) {
   const ext = path.extname(fileName);
   const base = ext ? fileName.slice(0, -ext.length) : fileName;
-  let candidate = path.join(dir, fileName);
+  const firstCandidate = path.join(dir, fileName);
+  // Seamless cross-restart resume: if an unfinished .part + .ymmeta.json matches this file, resume it!
+  if (canResumeExistingCheckpoint(firstCandidate, expectedSize, reservedPaths)) {
+    return firstCandidate;
+  }
+  let candidate = firstCandidate;
   let i = 1;
   while (
     reservedPaths.has(candidate.toLowerCase()) ||
@@ -410,7 +431,8 @@ export class DownloadManager extends EventEmitter {
     fs.mkdirSync(finalDir, { recursive: true });
 
     const safeName = sanitizeFileName(fileName || sourceMeta?.file?.name || 'download.bin');
-    const targetPath = getUniqueTargetPath(finalDir, safeName, this._reservedPaths());
+    const resolvedSize = Number(expectedSize) > 0 ? Number(expectedSize) : Number(sourceMeta?.file?.size) || 0;
+    const targetPath = getUniqueTargetPath(finalDir, safeName, this._reservedPaths(), resolvedSize);
 
     const id = crypto.randomUUID().slice(0, 12);
     const task = {
@@ -795,6 +817,13 @@ export class DownloadManager extends EventEmitter {
       }, 2000);
 
       let res = null;
+      let req = null;
+      const onPieceAbort = () => {
+        try { res?.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })); } catch {}
+        try { req?.destroy(Object.assign(new Error('aborted'), { name: 'AbortError' })); } catch {}
+      };
+      pieceAc.signal.addEventListener('abort', onPieceAbort, { once: true });
+
       const pendingBufs = [];
       let pendingLen = 0;
       let writeOffset = piece.cursor;
@@ -816,8 +845,14 @@ export class DownloadManager extends EventEmitter {
           { Range: rangeVal },
           { signal: pieceAc.signal, pinnedIp }
         );
+        req = result.req;
         res = result.res;
         const status = result.status;
+
+        // Enforce socket-level idle timeout during body streaming so dead sockets never hang!
+        res.socket?.setTimeout(SOCKET_IDLE_TIMEOUT_MS, () => {
+          try { res.destroy(new Error('分片读取超时')); } catch {}
+        });
 
         if (status === 429 || status === 503 || status === 509) {
           res.resume();
@@ -867,8 +902,10 @@ export class DownloadManager extends EventEmitter {
         throw err;
       } finally {
         clearInterval(stallTimer);
+        pieceAc.signal.removeEventListener('abort', onPieceAbort);
         signal.removeEventListener('abort', onParentAbort);
         if (res) res.destroy();
+        if (req) req.destroy();
       }
     };
 

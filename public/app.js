@@ -1080,8 +1080,15 @@
     if (r.ok) toast('已清理完成任务');
   };
 
+  let sseDisconnected = false;
   function connectDownloadStream() {
     const es = new EventSource('/api/downloads/events');
+    es.onopen = () => {
+      if (sseDisconnected) {
+        sseDisconnected = false;
+        toast('已重新连接到本地下载服务');
+      }
+    };
     es.onmessage = (ev) => {
       try {
         const payload = JSON.parse(ev.data);
@@ -1095,6 +1102,18 @@
     };
     es.onerror = () => {
       es.close();
+      if (!sseDisconnected) {
+        sseDisconnected = true;
+        // Clear frozen stale speed values so UI never looks misleadingly stuck at old MB/s
+        for (const t of state.downloads) {
+          if (t.status === 'downloading') {
+            t.speed = 0;
+            t.rateLimitHint = '与本地后台服务断开连接，正在重连（若程序已关闭或更新，请重新打开云盘直下盒.exe）';
+          }
+        }
+        renderDownloadManager();
+        toast('本地后台服务已断开，正在尝试重连…');
+      }
       setTimeout(connectDownloadStream, 2500);
     };
   }
